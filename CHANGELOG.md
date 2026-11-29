@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project adheres to Semantic Versioning.
 
+## [0.7.1] - 2026-11-29
+
+### Fixed
+
+- [Wax] Fix compilation warnings with Elixir 1.20
+
+
 ## [0.7.0] - 2025-05-18
 
 ### Added
