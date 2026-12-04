@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project adheres to Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- [Wax.Challenge] Add the `allowed_cose_algs` option (also configurable globally with
+`config :wax_, allowed_cose_algs: [...]`) to restrict the COSE algorithms accepted for
+credential public keys. `Wax.register/3` refuses a new credential, and `Wax.authenticate/6`
+refuses a stored key, whose algorithm is not in the list, with the new
+`Wax.CoseAlgNotAllowedError`, which carries the refused `alg` and the `allowed_algs`.
+Defaults to `nil` (any algorithm)
+
 ## [0.7.1] - 2026-11-29
 
 ### Fixed
