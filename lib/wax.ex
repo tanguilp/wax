@@ -28,6 +28,7 @@ defmodule Wax do
   |`silent_authentication_enabled`|`boolean()`|authentication|`false`| See [https://github.com/fido-alliance/conformance-tools-issues/issues/434](https://github.com/fido-alliance/conformance-tools-issues/issues/434) |
   |`bytes`|`binary()`|registration & authentication|random bytes|Allows to provide with your own challenge. This is **not** recommended unless you know what you're doing. Refer to the [Security considerations](#security-considerations) for more information|
   |`origin_verify_fun`|MFA tuple|registration & authentication|`{Wax, :origins_match?, []}`|The origin can be checked against a unique origin or a list of origin, using the `:origin` option. This option allows to modify the verify function so as to, for example, check subdomains of an allowed origin. It accepts an MFA tuple. The origins from the client data and the challenge are appended to the arguments|
+  |`allowed_cose_algs`|`[t:Wax.CoseKey.cose_alg/0]` or `nil`|registration & authentication|`nil`|COSE algorithm identifiers (e.g. `-7` for ES256, `-257` for RS256) the relying party accepts. `nil` accepts any supported algorithm. When set, `register/3` refuses a new credential whose public key uses another algorithm, and `authenticate/6` refuses a stored key whose algorithm is not in the list. The list is available as `challenge.allowed_cose_algs`, so it can be sent to the browser as `pubKeyCredParams`|
 
   ## FIDO2 Metadata
 
@@ -95,6 +96,7 @@ defmodule Wax do
           | {:timeout, non_neg_integer()}
           | {:android_key_allow_software_enforcement, boolean()}
           | {:silent_authentication_enabled, boolean()}
+          | {:allowed_cose_algs, [Wax.CoseKey.cose_alg()] | nil}
 
   @doc """
   Generates a new challenge for registration
@@ -213,6 +215,7 @@ defmodule Wax do
          :ok <- valid_rp_id?(auth_data, challenge),
          :ok <- user_present_flag_set?(auth_data, challenge),
          :ok <- maybe_user_verified_flag_set?(auth_data, challenge),
+         :ok <- registration_cose_alg_allowed?(auth_data, challenge),
          {:ok, attestation_result_data} <-
            Wax.Attestation.verify(att_stmt, att_fmt, auth_data, client_data_hash, challenge),
          :ok <- attestation_trustworthy?(attestation_result_data, challenge) do
@@ -376,6 +379,7 @@ defmodule Wax do
       ) do
     with :ok <- not_expired?(challenge),
          {:ok, cose_key} <- cose_key_from_credential_id(credential_id, challenge, credentials),
+         :ok <- cose_alg_allowed?(cose_key, challenge),
          {:ok, auth_data} <- Wax.AuthenticatorData.decode(auth_data_bin),
          {:ok, client_data} <- Wax.ClientData.parse_raw_json(client_data_json_raw),
          :ok <- type_get?(client_data),
@@ -491,6 +495,36 @@ defmodule Wax do
     else
       {:error, %Wax.UntrustedAttestationTypeError{type: type, challenge: challenge}}
     end
+  end
+
+  defp registration_cose_alg_allowed?(_auth_data, %Wax.Challenge{allowed_cose_algs: nil}),
+    do: :ok
+
+  defp registration_cose_alg_allowed?(
+         %Wax.AuthenticatorData{
+           attested_credential_data: %Wax.AttestedCredentialData{credential_public_key: cose_key}
+         },
+         challenge
+       ) do
+    cose_alg_allowed?(cose_key, challenge)
+  end
+
+  defp registration_cose_alg_allowed?(_auth_data, _challenge) do
+    {:error, %Wax.InvalidClientDataError{reason: :cose_alg_not_allowed}}
+  end
+
+  defp cose_alg_allowed?(_cose_key, %Wax.Challenge{allowed_cose_algs: nil}), do: :ok
+
+  defp cose_alg_allowed?(%{3 => alg}, %Wax.Challenge{allowed_cose_algs: allowed_algs}) do
+    if alg in allowed_algs do
+      :ok
+    else
+      {:error, %Wax.InvalidClientDataError{reason: :cose_alg_not_allowed}}
+    end
+  end
+
+  defp cose_alg_allowed?(_cose_key, _challenge) do
+    {:error, %Wax.InvalidClientDataError{reason: :cose_alg_not_allowed}}
   end
 
   defp cose_key_from_credential_id(credential_id, challenge, credentials) do
