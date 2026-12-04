@@ -509,22 +509,20 @@ defmodule Wax do
     cose_alg_allowed?(cose_key, challenge)
   end
 
-  defp registration_cose_alg_allowed?(_auth_data, _challenge) do
-    {:error, %Wax.InvalidClientDataError{reason: :cose_alg_not_allowed}}
+  defp registration_cose_alg_allowed?(_auth_data, challenge) do
+    {:error, %Wax.CoseAlgNotAllowedError{alg: nil, allowed_algs: challenge.allowed_cose_algs}}
   end
 
   defp cose_alg_allowed?(_cose_key, %Wax.Challenge{allowed_cose_algs: nil}), do: :ok
 
-  defp cose_alg_allowed?(%{3 => alg}, %Wax.Challenge{allowed_cose_algs: allowed_algs}) do
-    if alg in allowed_algs do
+  defp cose_alg_allowed?(cose_key, %Wax.Challenge{allowed_cose_algs: allowed_algs}) do
+    alg = Map.get(cose_key, 3)
+
+    if alg != nil and alg in allowed_algs do
       :ok
     else
-      {:error, %Wax.InvalidClientDataError{reason: :cose_alg_not_allowed}}
+      {:error, %Wax.CoseAlgNotAllowedError{alg: alg, allowed_algs: allowed_algs}}
     end
-  end
-
-  defp cose_alg_allowed?(_cose_key, _challenge) do
-    {:error, %Wax.InvalidClientDataError{reason: :cose_alg_not_allowed}}
   end
 
   defp cose_key_from_credential_id(credential_id, challenge, credentials) do

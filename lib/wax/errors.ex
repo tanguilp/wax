@@ -33,6 +33,32 @@ defmodule Wax.UntrustedAttestationTypeError do
   end
 end
 
+defmodule Wax.CoseAlgNotAllowedError do
+  @moduledoc """
+  Returned when a credential public key uses a COSE algorithm that is not in the
+  challenge's `allowed_cose_algs`
+
+  `alg` is the refused algorithm, or `nil` when the key has no algorithm.
+  """
+
+  defexception [:alg, :allowed_algs]
+
+  @type t :: %__MODULE__{
+          alg: Wax.CoseKey.cose_alg() | nil,
+          allowed_algs: [Wax.CoseKey.cose_alg()]
+        }
+
+  @impl true
+  def message(%{alg: nil, allowed_algs: allowed_algs}) do
+    "Credential public key has no COSE algorithm, allowed algorithms are: " <>
+      inspect(allowed_algs)
+  end
+
+  def message(%{alg: alg, allowed_algs: allowed_algs}) do
+    "COSE algorithm #{alg} is not allowed, allowed algorithms are: #{inspect(allowed_algs)}"
+  end
+end
+
 defmodule Wax.InvalidSignatureError do
   defexception message: "Invalid signature"
 end

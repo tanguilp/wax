@@ -630,8 +630,11 @@ defmodule WaxTest do
     end
 
     test "registration fails when the credential alg is not allowed" do
-      assert {:error, %Wax.InvalidClientDataError{reason: :cose_alg_not_allowed}} =
+      assert {:error, %Wax.CoseAlgNotAllowedError{alg: -7, allowed_algs: [-257]} = error} =
                packed_registration(allowed_cose_algs: [-257])
+
+      assert Exception.message(error) ==
+               "COSE algorithm -7 is not allowed, allowed algorithms are: [-257]"
     end
 
     test "authentication succeeds when the stored key alg is allowed" do
@@ -639,12 +642,12 @@ defmodule WaxTest do
     end
 
     test "authentication fails when the stored key alg is not allowed" do
-      assert {:error, %Wax.InvalidClientDataError{reason: :cose_alg_not_allowed}} =
+      assert {:error, %Wax.CoseAlgNotAllowedError{alg: -7, allowed_algs: [-257, -8]}} =
                authentication([allowed_cose_algs: [-257, -8]], es256_credentials())
     end
 
     test "authentication fails for a resident key whose alg is not allowed" do
-      assert {:error, %Wax.InvalidClientDataError{reason: :cose_alg_not_allowed}} =
+      assert {:error, %Wax.CoseAlgNotAllowedError{alg: -7, allowed_algs: [-257]}} =
                authentication([allowed_cose_algs: [-257]], [], es256_credentials())
     end
 
@@ -652,8 +655,11 @@ defmodule WaxTest do
       credentials =
         Enum.map(es256_credentials(), fn {id, cose_key} -> {id, Map.delete(cose_key, 3)} end)
 
-      assert {:error, %Wax.InvalidClientDataError{reason: :cose_alg_not_allowed}} =
+      assert {:error, %Wax.CoseAlgNotAllowedError{alg: nil, allowed_algs: [-7]} = error} =
                authentication([allowed_cose_algs: [-7]], credentials)
+
+      assert Exception.message(error) ==
+               "Credential public key has no COSE algorithm, allowed algorithms are: [-7]"
     end
   end
 end
