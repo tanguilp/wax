@@ -15,6 +15,7 @@ defmodule Wax.Challenge do
     :token_binding_status,
     :issued_at,
     :origin_verify_fun,
+    :allowed_cose_algs,
     acceptable_authenticator_statuses: [
       "FIDO_CERTIFIED",
       "FIDO_CERTIFIED_L1",
@@ -50,7 +51,8 @@ defmodule Wax.Challenge do
           timeout: non_neg_integer(),
           android_key_allow_software_enforcement: boolean(),
           silent_authentication_enabled: boolean(),
-          origin_verify_fun: {module(), atom(), [any()]}
+          origin_verify_fun: {module(), atom(), [any()]},
+          allowed_cose_algs: [Wax.CoseKey.cose_alg()] | nil
         }
 
   @opt_names [
@@ -63,7 +65,8 @@ defmodule Wax.Challenge do
     :acceptable_authenticator_statuses,
     :timeout,
     :android_key_allow_software_enforcement,
-    :silent_authentication_enabled
+    :silent_authentication_enabled,
+    :allowed_cose_algs
   ]
 
   @doc false
@@ -91,6 +94,11 @@ defmodule Wax.Challenge do
       raise "`:rp_id` must be manually set when using value other than a string for `origin`"
     end
 
+    if not valid_allowed_cose_algs?(opts[:allowed_cose_algs]) do
+      raise "`:allowed_cose_algs` must be `nil` or a non-empty list of COSE algorithm " <>
+              "identifiers (integers), got: #{inspect(opts[:allowed_cose_algs])}"
+    end
+
     opts =
       if opts[:rp_id] == :auto,
         do: Keyword.put(opts, :rp_id, URI.parse(opts[:origin]).host),
@@ -98,6 +106,10 @@ defmodule Wax.Challenge do
 
     struct(__MODULE__, opts)
   end
+
+  defp valid_allowed_cose_algs?(nil), do: true
+  defp valid_allowed_cose_algs?([_ | _] = algs), do: Enum.all?(algs, &is_integer/1)
+  defp valid_allowed_cose_algs?(_), do: false
 
   defp random_bytes() do
     :crypto.strong_rand_bytes(32)
