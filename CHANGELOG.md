@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on Keep a Changelog and this project adheres to Semantic Versioning.
 
+## [Unreleased]
+
+### Fixed
+
+- [Wax.AttestationStatementFormat.FIDOU2F] Check that the credential public key is an
+ES256 key on the P-256 curve with 32-byte coordinates. Other keys are refused with a
+`Wax.AttestationVerificationError` whose reason is `:invalid_credential_public_key`
+
 ## [0.7.2] - 2026-12-08
 
 ### Added
