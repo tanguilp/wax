@@ -22,6 +22,12 @@ defmodule Wax.Utils.CBOR do
     bytes
   end
 
+  # Other tags decode to structs (`CBOR.Tag`, `DateTime`, `URI`...), which also match `%{}`
+  # but are not enumerable
+  defp reduce_binaries(%_{} = struct) do
+    struct
+  end
+
   defp reduce_binaries(%{} = map) do
     Enum.reduce(map, %{}, fn {k, v}, acc -> Map.put(acc, k, reduce_binaries(v)) end)
   end
