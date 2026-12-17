@@ -81,4 +81,14 @@ defmodule Wax.AuthenticatorDataTest do
       assert AuthenticatorData.get_aaguid(@authenticator_data_without_aaguid) == nil
     end
   end
+
+  test "returns an error when the extensions are not a CBOR map" do
+    rp_id_hash = :crypto.hash(:sha256, "localhost")
+
+    # Extension data included (0x80) and user present (0x01), then extensions that are no map
+    for extensions <- [<<0xC6, 0x01>>, <<0x01>>, CBOR.encode([1])] do
+      assert {:error, %Wax.InvalidAuthenticatorDataError{}} =
+               AuthenticatorData.decode(rp_id_hash <> <<0x81, 0::32>> <> extensions)
+    end
+  end
 end
