@@ -12,6 +12,7 @@ defmodule Wax.AttestationStatementFormat.FIDOU2F do
       ) do
     with :ok <- valid_cbor?(att_stmt),
          {:ok, pub_key} <- extract_and_verify_public_key(att_stmt),
+         :ok <- valid_credential_public_key?(auth_data),
          :ok <- verify_aaguid_null(auth_data),
          public_key_u2f <- get_raw_cose_key(auth_data),
          verification_data <- get_verification_data(auth_data, client_data_hash, public_key_u2f),
@@ -71,6 +72,33 @@ defmodule Wax.AttestationStatementFormat.FIDOU2F do
       :ok
     else
       {:error, %Wax.AttestationVerificationError{type: :fido_u2f, reason: :non_nil_aaguid}}
+    end
+  end
+
+  # FIDO U2F keys are ES256 keys on the P-256 curve, with 32-byte coordinates
+  # see https://www.w3.org/TR/webauthn-2/#sctn-fido-u2f-attestation
+  defp valid_credential_public_key?(auth_data) do
+    case auth_data.attested_credential_data do
+      # only these five keys
+      %Wax.AttestedCredentialData{
+        credential_public_key:
+          %{
+            1 => 2,
+            3 => -7,
+            -1 => 1,
+            -2 => <<_::binary-size(32)>>,
+            -3 => <<_::binary-size(32)>>
+          } = credential_public_key
+      }
+      when map_size(credential_public_key) == 5 ->
+        :ok
+
+      _ ->
+        {:error,
+         %Wax.AttestationVerificationError{
+           type: :fido_u2f,
+           reason: :invalid_credential_public_key
+         }}
     end
   end
 

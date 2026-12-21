@@ -275,6 +275,198 @@ defmodule WaxTest do
              Wax.register(attestation_object, client_data_json, challenge)
   end
 
+  describe "u2f attestation credential public key" do
+    defp cbor_bytes(bin), do: %CBOR.Tag{tag: :bytes, value: bin}
+
+    defp u2f_device_key() do
+      {<<4, x::binary-size(32), y::binary-size(32)>>, _} =
+        :crypto.generate_key(:ecdh, :secp256r1)
+
+      {x, y}
+    end
+
+    # the attestation signature is computed over the `{x, y}` P-256 key, and the
+    # credential public key set in the authenticator data is `cose_key`
+    defp u2f_registration(x, y, cose_key, opts \\ []) do
+      origin = "http://localhost:4000"
+      rp_id_hash = :crypto.hash(:sha256, "localhost")
+      credential_id = :crypto.strong_rand_bytes(64)
+
+      att_key = X509.PrivateKey.new_ec(:secp256r1)
+
+      att_cert_der =
+        att_key
+        |> X509.Certificate.self_signed("/C=US/O=Vendor/CN=U2F Attestation")
+        |> X509.Certificate.to_der()
+
+      challenge =
+        Wax.new_registration_challenge(
+          attestation: "direct",
+          origin: origin,
+          rp_id: "localhost",
+          verify_trust_root: false
+        )
+
+      client_data_json =
+        Jason.encode!(%{
+          type: "webauthn.create",
+          challenge: Base.url_encode64(challenge.bytes, padding: false),
+          origin: origin
+        })
+
+      client_data_hash = :crypto.hash(:sha256, client_data_json)
+
+      sig =
+        :public_key.sign(
+          <<0>> <> rp_id_hash <> client_data_hash <> credential_id <> <<4>> <> x <> y,
+          :sha256,
+          att_key
+        )
+
+      auth_data =
+        if Keyword.get(opts, :attested_credential_data, true) do
+          rp_id_hash <>
+            <<0x41, 0::32, 0::128, byte_size(credential_id)::16>> <>
+            credential_id <> CBOR.encode(cose_key)
+        else
+          rp_id_hash <> <<0x01, 0::32>>
+        end
+
+      attestation_object =
+        CBOR.encode(%{
+          "fmt" => "fido-u2f",
+          "authData" => cbor_bytes(auth_data),
+          "attStmt" => %{"sig" => cbor_bytes(sig), "x5c" => [cbor_bytes(att_cert_der)]}
+        })
+
+      Wax.register(attestation_object, client_data_json, challenge)
+    end
+
+    test "registration succeeds with an ES256 P-256 key" do
+      {x, y} = u2f_device_key()
+
+      cose_key = %{1 => 2, 3 => -7, -1 => 1, -2 => cbor_bytes(x), -3 => cbor_bytes(y)}
+
+      assert {:ok, {_, {:uncertain, _, _}}} = u2f_registration(x, y, cose_key)
+    end
+
+    test "registration fails when the key is not an EC2 key" do
+      {x, y} = u2f_device_key()
+
+      cose_key = %{
+        1 => 3,
+        3 => -257,
+        -1 => cbor_bytes(:crypto.strong_rand_bytes(256)),
+        -2 => cbor_bytes(x),
+        -3 => cbor_bytes(y)
+      }
+
+      assert {:error,
+              %Wax.AttestationVerificationError{
+                type: :fido_u2f,
+                reason: :invalid_credential_public_key
+              }} = u2f_registration(x, y, cose_key)
+    end
+
+    test "registration fails when the algorithm is not ES256" do
+      {x, y} = u2f_device_key()
+
+      cose_key = %{1 => 2, 3 => -35, -1 => 1, -2 => cbor_bytes(x), -3 => cbor_bytes(y)}
+
+      assert {:error, %Wax.AttestationVerificationError{reason: :invalid_credential_public_key}} =
+               u2f_registration(x, y, cose_key)
+    end
+
+    test "registration fails when the curve is not P-256" do
+      {x, y} = u2f_device_key()
+
+      cose_key = %{1 => 2, 3 => -7, -1 => 8, -2 => cbor_bytes(x), -3 => cbor_bytes(y)}
+
+      assert {:error, %Wax.AttestationVerificationError{reason: :invalid_credential_public_key}} =
+               u2f_registration(x, y, cose_key)
+    end
+
+    test "registration fails when coordinates are not 32 bytes long" do
+      {x, <<y_head::binary-size(1), y_tail::binary>> = y} = u2f_device_key()
+
+      cose_key = %{
+        1 => 2,
+        3 => -7,
+        -1 => 1,
+        -2 => cbor_bytes(x <> y_head),
+        -3 => cbor_bytes(y_tail)
+      }
+
+      assert {:error, %Wax.AttestationVerificationError{reason: :invalid_credential_public_key}} =
+               u2f_registration(x, y, cose_key)
+    end
+
+    test "registration fails when a coordinate is missing" do
+      {x, y} = u2f_device_key()
+
+      cose_key = %{1 => 2, 3 => -7, -1 => 1, -2 => cbor_bytes(x <> y)}
+
+      assert {:error, %Wax.AttestationVerificationError{reason: :invalid_credential_public_key}} =
+               u2f_registration(x, y, cose_key)
+    end
+
+    test "registration fails when the algorithm is missing" do
+      {x, y} = u2f_device_key()
+
+      cose_key = %{1 => 2, -1 => 1, -2 => cbor_bytes(x), -3 => cbor_bytes(y)}
+
+      assert {:error, %Wax.AttestationVerificationError{reason: :invalid_credential_public_key}} =
+               u2f_registration(x, y, cose_key)
+    end
+
+    test "registration fails when the key has additional members" do
+      {x, y} = u2f_device_key()
+
+      cose_key = %{
+        1 => 2,
+        3 => -7,
+        -1 => 1,
+        -2 => cbor_bytes(x),
+        -3 => cbor_bytes(y),
+        -4 => cbor_bytes(x)
+      }
+
+      assert {:error, %Wax.AttestationVerificationError{reason: :invalid_credential_public_key}} =
+               u2f_registration(x, y, cose_key)
+    end
+
+    test "registration fails when the key is not a map" do
+      {x, y} = u2f_device_key()
+
+      assert {:error, %Wax.AttestationVerificationError{reason: :invalid_credential_public_key}} =
+               u2f_registration(x, y, 1)
+    end
+
+    test "registration fails when there is no attested credential data" do
+      {x, y} = u2f_device_key()
+
+      assert {:error, %Wax.AttestationVerificationError{reason: :invalid_credential_public_key}} =
+               u2f_registration(x, y, nil, attested_credential_data: false)
+    end
+
+    test "registration fails when the key is not the one that was signed" do
+      {x, y} = u2f_device_key()
+      {other_x, other_y} = u2f_device_key()
+
+      cose_key = %{
+        1 => 2,
+        3 => -7,
+        -1 => 1,
+        -2 => cbor_bytes(other_x),
+        -3 => cbor_bytes(other_y)
+      }
+
+      assert {:error,
+              %Wax.AttestationVerificationError{type: :fido_u2f, reason: :invalid_signature}} =
+               u2f_registration(x, y, cose_key)
+    end
+  end
+
   test "Valid authentication" do
     challenge =
       Wax.Challenge.new(
