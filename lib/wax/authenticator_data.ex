@@ -112,7 +112,19 @@ defmodule Wax.AuthenticatorData do
   defp attested_credential_data(bytes, true), do: Wax.AttestedCredentialData.decode(bytes)
   defp attested_credential_data(bytes, false), do: {:ok, {nil, bytes}}
 
-  defp extensions(bytes, true), do: Utils.CBOR.decode(bytes)
+  defp extensions(bytes, true) do
+    case Utils.CBOR.decode(bytes) do
+      {:ok, %{} = extensions, remaining_bytes} when not is_struct(extensions) ->
+        {:ok, extensions, remaining_bytes}
+
+      {:ok, _not_a_map, _remaining_bytes} ->
+        {:error, %Wax.InvalidAuthenticatorDataError{}}
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
   defp extensions(bytes, false), do: {:ok, nil, bytes}
 
   defp check_no_remaining_bytes(""), do: :ok
