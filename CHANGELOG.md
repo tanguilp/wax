@@ -11,6 +11,9 @@ The format is based on Keep a Changelog and this project adheres to Semantic Ver
 - [Wax.AttestationStatementFormat.FIDOU2F] Check that the credential public key is an
 ES256 key on the P-256 curve with 32-byte coordinates. Other keys are refused with a
 `Wax.AttestationVerificationError` whose reason is `:invalid_credential_public_key`
+- [Wax.AttestationStatementFormat.Packed] Return a `Wax.AttestationVerificationError`
+with reason `:invalid_cbor` instead of raising when the `x5c` certificate list is empty or
+contains a non-binary element
 
 ## [0.7.2] - 2026-12-08
 

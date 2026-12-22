@@ -309,7 +309,7 @@ defmodule Wax.AttestationStatementFormat.Packed do
   defp valid_cbor?(%{"x5c" => _} = att_stmt) do
     if is_integer(att_stmt["alg"]) and
          is_binary(att_stmt["sig"]) and
-         is_list(att_stmt["x5c"]) and
+         valid_x5c?(att_stmt["x5c"]) and
          length(Map.keys(att_stmt)) == 3 do
       :ok
     else
@@ -326,6 +326,10 @@ defmodule Wax.AttestationStatementFormat.Packed do
       {:error, %Wax.AttestationVerificationError{type: :packed, reason: :invalid_cbor}}
     end
   end
+
+  # x5c must contain at least the attestation certificate, and every element must be a binary
+  defp valid_x5c?([_ | _] = x5c), do: Enum.all?(x5c, &is_binary/1)
+  defp valid_x5c?(_), do: false
 
   defp valid_x5c_signature?(att_stmt, auth_data, client_data_hash) do
     pub_key =
